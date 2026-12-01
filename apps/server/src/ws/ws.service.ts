@@ -238,6 +238,59 @@ export class WsService {
     return TREE_EVENTS.has(data?.operation) && !!data?.spaceId;
   }
 
+  /**
+   * When page-level access changes (pages become restricted/unrestricted or
+   * users added/removed from pages), send deleteTreeNode to users who lost
+   * access so their tree reflects the current permission state immediately.
+   */
+  async notifyTreeAccessChange(
+    spaceId: string,
+    pageIds: string[],
+  ): Promise<void> {
+    if (pageIds.length === 0) return;
+    const room = getSpaceRoomName(spaceId);
+    const sockets = await this.server.in(room).fetchSockets();
+    if (sockets.length === 0) return;
+
+    const userSocketMap = new Map<string, Socket[]>();
+    for (const socket of sockets) {
+      const userId = socket.data.userId as string;
+      if (!userId) continue;
+      const existing = userSocketMap.get(userId);
+      if (existing) {
+        existing.push(socket);
+      } else {
+        userSocketMap.set(userId, [socket]);
+      }
+    }
+
+    const candidateUserIds = Array.from(userSocketMap.keys());
+    if (candidateUserIds.length === 0) return;
+
+    for (const pageId of pageIds) {
+      const authorizedUserIds =
+        await this.pagePermissionRepo.getUserIdsWithPageAccess(
+          pageId,
+          candidateUserIds,
+        );
+      const authorizedSet = new Set(authorizedUserIds);
+
+      const deletePayload = {
+        operation: 'deleteTreeNode',
+        spaceId,
+        payload: { node: { id: pageId } },
+      };
+
+      for (const [userId, userSockets] of userSocketMap) {
+        if (!authorizedSet.has(userId)) {
+          for (const socket of userSockets) {
+            socket.emit('message', deletePayload);
+          }
+        }
+      }
+    }
+  }
+
   private async broadcastToAuthorizedUsers(
     room: string,
     excludeSocketId: string | null,
@@ -246,9 +299,6 @@ export class WsService {
   ): Promise<void> {
     const sockets = await this.server.in(room).fetchSockets();
 
-    // Exclude only the originating socket, not every socket of the originating
-    // user. Excluding by userId silently dropped the originator's other tabs
-    // from receiving restricted-space tree events.
     const otherSockets = excludeSocketId
       ? sockets.filter((s) => s.id !== excludeSocketId)
       : sockets;
@@ -276,10 +326,23 @@ export class WsService {
       );
 
     const authorizedSet = new Set(authorizedUserIds);
+
+    const deletePayload = {
+      operation: 'deleteTreeNode',
+      spaceId: data.spaceId,
+      payload: {
+        node: { id: pageId },
+      },
+    };
+
     for (const [userId, userSockets] of userSocketMap) {
       if (authorizedSet.has(userId)) {
         for (const socket of userSockets) {
           socket.emit('message', data);
+        }
+      } else {
+        for (const socket of userSockets) {
+          socket.emit('message', deletePayload);
         }
       }
     }

@@ -67,6 +67,7 @@ import { sql } from 'kysely';
 import { TransclusionService } from '../transclusion/transclusion.service';
 import { LabelRepo } from '@docmost/db/repos/label/label.repo';
 import { WsService } from '../../../ws/ws.service';
+import { WsTreeService } from '../../../ws/ws-tree.service';
 import { CollabAccessService } from '../../../collaboration/services/collab-access.service';
 import {
   BlockEdit,
@@ -107,6 +108,7 @@ export class PageService {
     private readonly transclusionService: TransclusionService,
     private readonly labelRepo: LabelRepo,
     private readonly wsService: WsService,
+    private readonly wsTreeService: WsTreeService,
     private readonly collabAccessService: CollabAccessService,
     private readonly shareService: ShareService,
     private readonly unsplashService: UnsplashService,
@@ -841,6 +843,7 @@ export class PageService {
     await this.collabAccessService.recheckAccess({ pageIds: [rootPage.id] });
     await this.wsService.invalidateSpaceRestrictionCache(spaceId);
     await this.wsService.removeBaseSubscribersWithoutAccess([rootPage.id]);
+    await this.wsService.notifyTreeAccessChange(spaceId, [rootPage.id]);
 
     return result;
   }
@@ -1249,6 +1252,12 @@ export class PageService {
     if (mayLoseAccess) {
       await this.collabAccessService.recheckAccess({ pageIds: [movedPage.id] });
       await this.wsService.removeBaseSubscribersWithoutAccess([movedPage.id]);
+      await this.wsService.invalidateSpaceRestrictionCache(
+        currentPage.spaceId,
+      );
+      await this.wsService.notifyTreeAccessChange(currentPage.spaceId, [
+        movedPage.id,
+      ]);
     }
   }
 
