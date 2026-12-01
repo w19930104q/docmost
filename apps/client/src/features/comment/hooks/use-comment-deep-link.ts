@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useSetAtom } from "jotai";
 import { useCommentsQuery } from "@/features/comment/queries/comment-query";
+import { IComment } from "@/features/comment/types/comment.types";
 import { asideStateAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
 import {
   activeCommentIdAtom,
@@ -72,8 +73,17 @@ export function useCommentDeepLink(pageId: string | undefined) {
     if (!target) return; // unknown, deleted, or inaccessible comment
 
     // Replies have no mark or panel container of their own; surface the thread.
-    const threadId = target.parentCommentId ?? target.id;
-    const thread = comments.items.find((c) => c.id === threadId);
+    // When the parent is deleted, fall back to the reply itself.
+    let threadId: string;
+    let thread: IComment | undefined;
+
+    if (target.parentCommentId) {
+      thread = comments.items.find((c) => c.id === target.parentCommentId);
+      threadId = thread ? thread.id : target.id;
+    } else {
+      thread = target;
+      threadId = target.id;
+    }
 
     setCommentPanelTab(thread?.resolvedAt ? "resolved" : "open");
     setActiveCommentId(threadId);

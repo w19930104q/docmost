@@ -73,6 +73,14 @@ export class CommentRepo {
       .executeTakeFirst();
   }
 
+  async findChildren(commentId: string): Promise<Comment[]> {
+    return this.db
+      .selectFrom('comments')
+      .selectAll('comments')
+      .where('parentCommentId', '=', commentId)
+      .execute();
+  }
+
   withCreator(eb: ExpressionBuilder<DB, 'comments'>) {
     return jsonObjectFrom(
       eb

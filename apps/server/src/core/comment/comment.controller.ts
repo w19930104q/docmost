@@ -232,9 +232,7 @@ export class CommentController {
     // Check if user is the comment owner
     const isOwner = comment.creatorId === user.id;
 
-    if (isOwner) {
-      await this.commentRepo.deleteComment(comment.id);
-    } else {
+    if (!isOwner) {
       const ability = await this.spaceAbility.createForUser(
         user,
         comment.spaceId,
@@ -246,14 +244,9 @@ export class CommentController {
           'You can only delete your own comments',
         );
       }
-      await this.commentRepo.deleteComment(comment.id);
     }
 
-    this.wsService.emitCommentEvent(comment.spaceId, comment.pageId, {
-      operation: 'commentDeleted',
-      pageId: comment.pageId,
-      commentId: comment.id,
-    });
+    const { deletedIds } = await this.commentService.delete(comment, user);
 
     this.auditService.log({
       event: AuditEvent.COMMENT_DELETED,
@@ -264,6 +257,7 @@ export class CommentController {
         before: {
           pageId: comment.pageId,
           creatorId: comment.creatorId,
+          deletedIds,
         },
       },
     });

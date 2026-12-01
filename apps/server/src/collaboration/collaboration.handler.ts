@@ -7,7 +7,7 @@ import {
   prosemirrorNodeToYElement,
   tiptapExtensions,
 } from './collaboration.util';
-import { setYjsMark, updateYjsMarkAttribute, YjsSelection } from './yjs.util';
+import { setYjsMark, updateYjsMarkAttribute, removeYjsMarkByAttribute, YjsSelection } from './yjs.util';
 import * as Y from 'yjs';
 import { User } from '@docmost/db/types/entity.types';
 import { applyBlockEditsToYDoc } from './block-edit/block-edit-receipt';
@@ -90,6 +90,24 @@ export class CollaborationHandler {
               { name: 'commentId', value: commentId },
               { resolved },
             );
+          },
+        );
+      },
+      removeCommentMark: async (
+        documentName: string,
+        payload: {
+          commentId: string;
+          user: User;
+        },
+      ) => {
+        const { commentId, user } = payload;
+        await this.withYdocConnection(
+          hocuspocus,
+          documentName,
+          { user },
+          (doc) => {
+            const fragment = doc.getXmlFragment('default');
+            removeYjsMarkByAttribute(fragment, 'comment', 'commentId', commentId);
           },
         );
       },

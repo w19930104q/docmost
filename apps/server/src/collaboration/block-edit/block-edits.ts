@@ -1214,6 +1214,63 @@ export function planBlockEdits(
   };
 }
 
+function collectCommentMarksFromElement(
+  element: Y.XmlElement,
+  marks: Array<{ text: string; commentId: string; resolved: boolean }>,
+) {
+  for (let i = 0; i < element.length; i++) {
+    const child = element.get(i);
+    if (child instanceof Y.XmlText) {
+      const deltas = child.toDelta();
+      for (const delta of deltas) {
+        if (typeof delta.insert !== 'string') continue;
+        const attrs = delta.attributes ?? {};
+        const comment = attrs['comment'] as Record<string, any> | undefined;
+        if (comment?.commentId) {
+          marks.push({
+            text: delta.insert,
+            commentId: comment.commentId,
+            resolved: Boolean(comment.resolved),
+          });
+        }
+      }
+    } else if (child instanceof Y.XmlElement) {
+      collectCommentMarksFromElement(child, marks);
+    }
+  }
+}
+
+function reapplyCommentMarksToElement(
+  element: Y.XmlElement,
+  marks: Array<{ text: string; commentId: string; resolved: boolean }>,
+) {
+  for (let i = 0; i < element.length; i++) {
+    const child = element.get(i);
+    if (child instanceof Y.XmlText) {
+      const existingMarks = new Set<string>();
+      const deltas = child.toDelta();
+      for (const delta of deltas) {
+        const attrs = delta.attributes ?? {};
+        const comment = attrs['comment'] as Record<string, any> | undefined;
+        if (comment?.commentId) existingMarks.add(comment.commentId);
+      }
+      for (const mark of marks) {
+        if (existingMarks.has(mark.commentId)) continue;
+        const text = child.toString();
+        let offset = 0;
+        while ((offset = text.indexOf(mark.text, offset)) !== -1) {
+          child.format(offset, mark.text.length, {
+            comment: { commentId: mark.commentId, resolved: mark.resolved },
+          });
+          offset += mark.text.length;
+        }
+      }
+    } else if (child instanceof Y.XmlElement) {
+      reapplyCommentMarksToElement(child, marks);
+    }
+  }
+}
+
 export function applyBlockSplices(
   fragment: Y.XmlFragment,
   changes: EditSplice[],
@@ -1306,6 +1363,34 @@ export function applyBlockSplices(
     }),
   }));
 
+  // Collect comment marks from elements being deleted so they can be
+  // re-applied to replacement elements. This preserves comment highlights
+  // through block edits even when the client's JSON does not include them.
+  const commentMarksToPreserve = new Map<Y.XmlElement, Array<{
+    text: string;
+    commentId: string;
+    resolved: boolean;
+  }>>();
+
+  for (const { splice, parent, elements } of steps) {
+    if (splice.deleteCount === 0 || elements.length === 0) continue;
+    const allMarks: Array<{ text: string; commentId: string; resolved: boolean }> = [];
+    const children = getPageChildOrder(parent) ?? parent;
+    for (let i = 0; i < splice.deleteCount; i++) {
+      const child = children.get(splice.index + i);
+      if (child instanceof Y.XmlElement) {
+        collectCommentMarksFromElement(child, allMarks);
+      }
+    }
+    if (allMarks.length > 0) {
+      for (const el of elements) {
+        if (el instanceof Y.XmlElement) {
+          commentMarksToPreserve.set(el, allMarks);
+        }
+      }
+    }
+  }
+
   for (const { element, patch } of attributes) {
     for (const [key, value] of Object.entries(patch)) {
       if (value == null) element.removeAttribute(key);
@@ -1324,6 +1409,11 @@ export function applyBlockSplices(
       children.insert(splice.index, elements);
     }
   }
+  // Re-apply preserved comment marks to replacement elements
+  for (const [element, marks] of commentMarksToPreserve) {
+    reapplyCommentMarksToElement(element, marks);
+  }
+
   if (widthStep) {
     const updates = withTableLayoutRead(fragment.doc, () =>
       widthStep.tableWidths.map(({ path, colwidth }) => ({

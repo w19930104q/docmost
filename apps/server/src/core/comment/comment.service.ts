@@ -288,6 +288,50 @@ export class CommentService {
     return updatedComment;
   }
 
+  async delete(
+    comment: Comment,
+    authUser: User,
+  ): Promise<{ deletedIds: string[] }> {
+    const idsToDelete: string[] = [comment.id];
+
+    const childComments = await this.commentRepo.findChildren(comment.id);
+    for (const child of childComments) {
+      idsToDelete.push(child.id);
+      const grandChildren = await this.commentRepo.findChildren(child.id);
+      idsToDelete.push(...grandChildren.map((gc) => gc.id));
+    }
+
+    const documentName = `page.${comment.pageId}`;
+
+    for (const commentId of idsToDelete) {
+      await this.commentRepo.deleteComment(commentId);
+
+      try {
+        await this.collaborationGateway.handleYjsEvent(
+          'removeCommentMark',
+          documentName,
+          {
+            commentId,
+            user: authUser,
+          },
+        );
+      } catch (error) {
+        this.logger.warn(
+          { err: error },
+          `Failed to remove Yjs mark for deleted comment ${commentId}`,
+        );
+      }
+
+      this.wsService.emitCommentEvent(comment.spaceId, comment.pageId, {
+        operation: 'commentDeleted',
+        pageId: comment.pageId,
+        commentId,
+      });
+    }
+
+    return { deletedIds: idsToDelete };
+  }
+
   private async queueCommentNotification(
     content: any,
     oldMentionIds: string[],

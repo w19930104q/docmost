@@ -55,6 +55,24 @@ export function useCommentsQuery(params: ICommentParams) {
   };
 }
 
+
+function collectChildIds(
+  cache: InfiniteData<IPagination<IComment>>,
+  parentId: string,
+): Set<string> {
+  const ids = new Set<string>([parentId]);
+  const items = cache.pages.flatMap((p) => p.items);
+  const children = items.filter((c) => c.parentCommentId === parentId);
+  for (const child of children) {
+    ids.add(child.id);
+    const grandChildren = items.filter((c) => c.parentCommentId === child.id);
+    for (const gc of grandChildren) {
+      ids.add(gc.id);
+    }
+  }
+  return ids;
+}
+
 export function useCreateCommentMutation() {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
@@ -140,11 +158,12 @@ export function useDeleteCommentMutation(pageId?: string) {
       ) as InfiniteData<IPagination<IComment>> | undefined;
 
       if (cache) {
+        const deletedIds = collectChildIds(cache, commentId);
         queryClient.setQueryData(RQ_KEY(pageId), {
           ...cache,
           pages: cache.pages.map((page) => ({
             ...page,
-            items: page.items.filter((comment) => comment.id !== commentId),
+            items: page.items.filter((comment) => !deletedIds.has(comment.id)),
           })),
         });
       }
