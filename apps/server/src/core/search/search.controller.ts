@@ -128,6 +128,10 @@ export class SearchController {
       throw new NotFoundException('Share not found');
     }
 
+    if (!share.searchIndexing) {
+      throw new NotFoundException('Share not found');
+    }
+
     if (this.environmentService.getSearchDriver() === 'typesense') {
       return this.searchTypesense(searchDto, {
         workspaceId: workspace.id,

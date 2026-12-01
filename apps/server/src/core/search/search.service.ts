@@ -150,6 +150,10 @@ export class SearchService {
         return { items: [] };
       }
 
+      if (!share.searchIndexing) {
+        return { items: [] };
+      }
+
       const isRestricted =
         await this.pagePermissionRepo.hasRestrictedAncestor(share.pageId);
       if (isRestricted) {

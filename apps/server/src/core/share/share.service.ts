@@ -239,6 +239,18 @@ export class ShareService {
       return undefined;
     }
 
+    // Block descendant pages that are themselves restricted or have a
+    // restricted ancestor between the shared root and this page.  The
+    // share tree and search already filter restricted subtrees; this
+    // keeps getShareForPage consistent so callers see the same boundary.
+    if ((share.level as number) > 0) {
+      const isDescendantRestricted =
+        await this.pagePermissionRepo.hasRestrictedAncestor(pageId);
+      if (isDescendantRestricted) {
+        return undefined;
+      }
+    }
+
     return {
       id: share.shareId,
       key: share.shareKey,
