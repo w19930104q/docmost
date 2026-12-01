@@ -7,6 +7,7 @@ import {
   onLoadDocumentPayload,
   onStoreDocumentPayload,
 } from '@hocuspocus/server';
+import { Forbidden } from '@hocuspocus/common';
 import * as Y from 'yjs';
 import { Injectable, Logger } from '@nestjs/common';
 import type { JSONContent } from '@tiptap/core';
@@ -41,6 +42,12 @@ import { PageVerificationInvalidationService } from '../../core/page/verificatio
 import { PageVerificationInvalidation } from '../../core/page/verification/page-verification-invalidation.types';
 import { isSameDocumentContent } from '../content-comparison.util';
 import { EnvironmentService } from '../../integrations/environment/environment.service';
+import { SpaceMemberRepo } from '@docmost/db/repos/space/space-member.repo';
+import { PagePermissionRepo } from '@docmost/db/repos/page/page-permission.repo';
+import { UserRepo } from '@docmost/db/repos/user/user.repo';
+import { findHighestUserSpaceRole } from '@docmost/db/repos/space/utils';
+import { SpaceRole } from '../../common/helpers/types/permission';
+import { isUserDisabled } from '../../common/helpers';
 
 @Injectable()
 export class PersistenceExtension implements Extension {
@@ -61,6 +68,9 @@ export class PersistenceExtension implements Extension {
     private readonly transclusionService: TransclusionService,
     private readonly pageVerificationInvalidationService: PageVerificationInvalidationService,
     private readonly environmentService: EnvironmentService,
+    private readonly spaceMemberRepo: SpaceMemberRepo,
+    private readonly pagePermissionRepo: PagePermissionRepo,
+    private readonly userRepo: UserRepo,
   ) {}
 
   async onLoadDocument(data: onLoadDocumentPayload) {
@@ -104,6 +114,42 @@ export class PersistenceExtension implements Extension {
     const lastChange = this.lastChanges.get(documentName);
     // A queued retry can have an older context than the document it now snapshots.
     const lastContext = lastChange?.context ?? data.lastContext;
+
+    const userId = lastContext?.user?.id;
+    const workspaceId = lastContext?.user?.workspaceId;
+    if (userId && workspaceId) {
+      try {
+        const user = await this.userRepo.findById(userId, workspaceId);
+        if (!user || isUserDisabled(user)) {
+          this.closeUserCollabConnections(documentName, instance, userId);
+          return;
+        }
+        const pageForCheck = await this.pageRepo.findById(pageId);
+        if (pageForCheck) {
+          const [spaceRoles, pagePerm] = await Promise.all([
+            this.spaceMemberRepo.getUserSpaceRoles(userId, pageForCheck.spaceId, { skipCache: true }),
+            this.pagePermissionRepo.canUserEditPage(userId, pageId, { skipCache: true }),
+          ]);
+          const userSpaceRole = findHighestUserSpaceRole(spaceRoles);
+          if (!userSpaceRole) {
+            this.closeUserCollabConnections(documentName, instance, userId);
+            return;
+          }
+          const canWrite = pagePerm.hasAnyRestriction
+            ? pagePerm.canEdit
+            : userSpaceRole !== SpaceRole.READER;
+          if (!canWrite) {
+            this.closeUserCollabConnections(documentName, instance, userId);
+            return;
+          }
+        }
+      } catch (err) {
+        this.logger.warn(
+          { err, userId, pageId },
+          'Failed to verify editor access before store; proceeding with save',
+        );
+      }
+    }
 
     const ydocState = Buffer.from(Y.encodeStateAsUpdate(document));
     let tiptapJson: JSONContent;
@@ -331,6 +377,20 @@ export class PersistenceExtension implements Extension {
     const documentName = data.documentName;
     this.contributors.delete(documentName);
     this.lastChanges.delete(documentName);
+  }
+
+  private closeUserCollabConnections(
+    documentName: string,
+    instance: { documents: Map<string, any> },
+    userId: string,
+  ): void {
+    const document = instance.documents.get(documentName);
+    if (!document) return;
+    for (const conn of document.getConnections()) {
+      if (conn.context?.user?.id === userId) {
+        conn.close(Forbidden);
+      }
+    }
   }
 
   private consumeContributors(documentName: string): string[] {

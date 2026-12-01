@@ -51,6 +51,15 @@ describe('PersistenceExtension.onStoreDocument', () => {
     const queue = () => ({ add: jest.fn().mockResolvedValue(undefined) });
     historyQueue = queue();
     collabHistory = { addContributors: jest.fn().mockResolvedValue(undefined) };
+    const userRepo = {
+      findById: jest.fn().mockResolvedValue({ id: 'user-1', workspaceId: 'ws-1' }),
+    };
+    const spaceMemberRepo = {
+      getUserSpaceRoles: jest.fn().mockResolvedValue([{ userId: 'user-1', role: 'writer' }]),
+    };
+    const pagePermissionRepo = {
+      canUserEditPage: jest.fn().mockResolvedValue({ hasAnyRestriction: false, canAccess: true, canEdit: true }),
+    };
     extension = new PersistenceExtension(
       pageRepo,
       db,
@@ -67,6 +76,9 @@ describe('PersistenceExtension.onStoreDocument', () => {
         notifyInvalidated: jest.fn().mockResolvedValue(undefined),
       } as any,
       { getPageHistoryInterval: () => 5 * 60_000 } as any,
+      spaceMemberRepo as any,
+      pagePermissionRepo as any,
+      userRepo as any,
     );
   });
 
@@ -174,6 +186,15 @@ function setup() {
       notifyInvalidated: jest.fn(),
     } as any,
     { getPageHistoryInterval: () => 300_000 } as any,
+    {
+      getUserSpaceRoles: jest.fn().mockResolvedValue([{ userId: 'editor', role: 'writer' }]),
+    } as any,
+    {
+      canUserEditPage: jest.fn().mockResolvedValue({ hasAnyRestriction: false, canAccess: true, canEdit: true }),
+    } as any,
+    {
+      findById: jest.fn().mockResolvedValue({ id: 'editor', workspaceId: 'workspace' }),
+    } as any,
   );
   return { extension, page, repo, queue, history, transclusion };
 }

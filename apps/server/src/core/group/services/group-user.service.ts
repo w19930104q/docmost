@@ -218,6 +218,9 @@ export class GroupUserService {
     if (!groupAccess.spaceIds.length && !groupAccess.pageIds.length) return;
 
     await this.collabAccessService.recheckAccess({ userIds });
+    for (const userId of userIds) {
+      this.collabAccessService.disconnectUserCollabConnections(userId);
+    }
     await this.wsService.removeUsersWithoutSpaceAccess(
       userIds,
       groupAccess.spaceIds,

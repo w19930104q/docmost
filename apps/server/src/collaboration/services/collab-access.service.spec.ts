@@ -1,8 +1,11 @@
 import { CollabAccessService } from './collab-access.service';
 import { COLLAB_ACCESS_RECHECK_CHANNEL } from '../constants';
 
-function makeService(publish: (...args: any[]) => Promise<number>) {
-  return new CollabAccessService({ getOrThrow: () => ({ publish }) } as any);
+function makeService(publish: any, collabGateway?: any) {
+  return new CollabAccessService(
+    { getOrThrow: () => ({ publish }) } as any,
+    collabGateway ?? ({ disconnectUserCollabConnections: jest.fn() } as any),
+  );
 }
 
 describe('CollabAccessService', () => {

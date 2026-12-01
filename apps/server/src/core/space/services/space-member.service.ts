@@ -291,6 +291,9 @@ export class SpaceMemberService {
     });
 
     await this.collabAccessService.recheckAccess({ userIds: affectedUserIds });
+    for (const userId of affectedUserIds) {
+      this.collabAccessService.disconnectUserCollabConnections(userId);
+    }
     await this.wsService.removeUsersWithoutSpaceAccess(affectedUserIds, [
       dto.spaceId,
     ]);

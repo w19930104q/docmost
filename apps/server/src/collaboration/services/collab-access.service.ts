@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { RedisService } from '@nestjs-labs/nestjs-ioredis';
 import { COLLAB_ACCESS_RECHECK_CHANNEL } from '../constants';
+import { CollaborationGateway } from '../collaboration.gateway';
 
 export type CollabAccessRecheck = {
   userIds?: string[];
@@ -12,7 +13,10 @@ export type CollabAccessRecheck = {
 export class CollabAccessService {
   private readonly logger = new Logger(CollabAccessService.name);
 
-  constructor(private readonly redisService: RedisService) {}
+  constructor(
+    private readonly redisService: RedisService,
+    private readonly collaborationGateway: CollaborationGateway,
+  ) {}
 
   async recheckAccess(recheck: CollabAccessRecheck): Promise<void> {
     if (
@@ -31,6 +35,10 @@ export class CollabAccessService {
     } catch (err) {
       this.logError(err);
     }
+  }
+
+  disconnectUserCollabConnections(userId: string): void {
+    this.collaborationGateway.disconnectUserCollabConnections(userId);
   }
 
   private logError(err: unknown): void {

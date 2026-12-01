@@ -1,4 +1,5 @@
 import { Hocuspocus } from '@hocuspocus/server';
+import { Forbidden } from '@hocuspocus/common';
 import { IncomingMessage } from 'http';
 import { WebSocket } from 'ws';
 import { AuthenticationExtension } from './extensions/authentication.extension';
@@ -152,6 +153,17 @@ export class CollaborationGateway {
       });
     } catch (err) {
       onFailure(err);
+    }
+  }
+
+  disconnectUserCollabConnections(userId: string): void {
+    for (const document of this.hocuspocus.documents.values()) {
+      const connections = document.getConnections();
+      for (const connection of connections) {
+        if (connection.context?.user?.id === userId) {
+          connection.close(Forbidden);
+        }
+      }
     }
   }
 
