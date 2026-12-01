@@ -286,6 +286,21 @@ export class PageRepo {
           .set({ homePageId: null })
           .where('homePageId', 'in', pageIds)
           .execute();
+
+        await trx
+          .deleteFrom('pageTransclusions')
+          .where('pageId', 'in', pageIds)
+          .execute();
+
+        await trx
+          .deleteFrom('pageTransclusionReferences')
+          .where('referencePageId', 'in', pageIds)
+          .execute();
+
+        await trx
+          .deleteFrom('pageTransclusionReferences')
+          .where('sourcePageId', 'in', pageIds)
+          .execute();
       });
 
       this.eventEmitter.emit(EventName.PAGE_SOFT_DELETED, {

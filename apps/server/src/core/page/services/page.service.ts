@@ -1460,6 +1460,45 @@ export class PageService {
     await this.pageRepo.removePage(pageId, userId, workspaceId);
   }
 
+  async restorePage(
+    pageId: string,
+    workspaceId: string,
+  ): Promise<void> {
+    await this.pageRepo.restorePage(pageId, workspaceId);
+
+    const restoredPage = await this.pageRepo.findById(pageId, {
+      includeContent: true,
+    });
+
+    if (restoredPage?.content) {
+      try {
+        await this.transclusionService.syncPageTransclusions(
+          pageId,
+          workspaceId,
+          restoredPage.content,
+        );
+      } catch (err) {
+        this.logger.error(
+          { err, pageId },
+          'Failed to re-sync transclusions after page restore',
+        );
+      }
+
+      try {
+        await this.transclusionService.syncPageReferences(
+          pageId,
+          workspaceId,
+          restoredPage.content,
+        );
+      } catch (err) {
+        this.logger.error(
+          { err, pageId },
+          'Failed to re-sync transclusion references after page restore',
+        );
+      }
+    }
+  }
+
   async parseProsemirrorContent(
     content: string | object,
     format: ContentFormat,
